@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Boleta de venta</title>
+<style>
+body{margin:0;background:#8a8f92;font:14px Verdana,sans-serif}
+#bar{display:flex;gap:8px;padding:8px;background:#1d2a33;position:sticky;top:0;z-index:5}
+#bar button{flex:1;padding:10px;font:inherit;border:0;border-radius:6px;background:#0f6b5c;color:#fff}
+#bar button.g{background:#fff;color:#1d2a33}
+#w{margin:10px auto;background:#fff;box-shadow:0 2px 10px #0006;overflow:hidden}
+#f{border:0;display:block;background:#fff;transform-origin:top left}
+#e{padding:20px;color:#fff;text-align:center}
+</style></head><body>
+<div id="bar" hidden><button class="g" id="sw" onclick="cambiar()"></button><button onclick="guardarPdf()">Guardar / Descargar PDF</button></div>
+<div id="e">Cargando boleta…</div>
+<div id="w" hidden><iframe id="f"></iframe></div>
+<script>
+/* Esta página muestra la boleta con el MISMO diseño del programa (A4 o ticket).
+   Los datos vienen dentro del QR. El logo se toma de "logo.png" (misma carpeta), si existe. */
+const IGV = 1.18;
+let SERIE = 'B001';
+const $ = id => document.getElementById(id);
+const E = x => String(x == null ? '' : x).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const numBoleta = id => String(Number(id)).padStart(6, '0');
+const igvDe = t => t - t / IGV;
+let biz, s, tipo;
+
+try {
+  let b = location.hash.slice(1).replace(/-/g, '+').replace(/_/g, '/');
+  while (b.length % 4) b += '=';
+  const D = JSON.parse(decodeURIComponent(escape(atob(b))));
+  tipo = D.k === 't' ? 't' : 'a4';
+  SERIE = E(D.sr || 'B001');
+  biz = { n: E(D.n), r: E(D.r), d: E(D.d), e: E(D.e), t: E(D.t), l: new URL('logo.png', location.href).href };
+  s = { id: Number(D.id), f: E(D.f), cl: E(D.c), dc: E(D.dc), dr: E(D.dr), ob: E(D.ob), t: Number(D.tt),
+        it: D.i.map(a => ({ c: E(a[0]), n: E(a[1]), u: E(a[2]), q: Number(a[3]), p: Number(a[4]) })) };
+  document.title = 'Boleta ' + SERIE + '-' + numBoleta(s.id);
+  $('bar').hidden = false;
+  mostrar();
+} catch (e) {
+  $('e').textContent = 'No se pudo leer la boleta. Vuelve a escanear el QR.';
+}
+
+function mostrar() {
+  const a4 = tipo === 'a4', px = a4 ? 794 : 219, fr = $('f');
+  const html = (a4 ? a4Html() : ticketHtml()).replace('</head>',
+    `<style>@media screen{body{padding:${a4 ? '12mm' : '2mm'};background:#fff}}</style></head>`);
+  const k = a4 ? Math.min(1, (innerWidth - 16) / px) : Math.min(2, (innerWidth - 16) / px);
+  fr.style.width = px + 'px';
+  fr.style.height = (a4 ? 1123 : 400) + 'px';
+  fr.style.transform = 'scale(' + k + ')';
+  $('w').style.width = px * k + 'px';
+  $('w').style.height = (a4 ? 1123 : 400) * k + 'px';
+  fr.onload = () => {
+    const h = fr.contentDocument.documentElement.scrollHeight + (a4 ? 0 : 10);
+    fr.style.height = h + 'px';
+    $('w').style.height = h * k + 'px';
+  };
+  fr.srcdoc = html;
+  $('w').hidden = false;
+  $('e').hidden = true;
+  $('sw').textContent = a4 ? 'Ver como ticket' : 'Ver como A4';
+}
+function cambiar() { tipo = tipo === 'a4' ? 't' : 'a4'; mostrar(); }
+function guardarPdf() { const w = $('f').contentWindow; w.focus(); w.print(); }
+
+/* ---- Mismo diseño que el programa ---- */
+function ticketHtml() {
+  const rows = s.it.map(i => `
+    <tr><td colspan=3>${i.n}</td></tr>
+    <tr><td>${i.q} x ${i.p.toFixed(2)}</td><td></td><td class=r>${(i.p * i.q).toFixed(2)}</td></tr>`).join('');
+  return `<html><head><style>
+  @page{size:58mm 80mm;margin:2mm}
+  body{font:10px monospace,sans-serif;margin:0;width:54mm}
+  h2,p{margin:2px 0}.c{text-align:center}
+  table{width:100%;border-collapse:collapse}.r{text-align:right}
+  hr{border:0;border-top:1px dashed #000}
+</style></head><body>
+  <div class=c>
+    <img src="${biz.l}" onerror="this.remove()" style="max-width:36mm;max-height:18mm;filter:grayscale(1) contrast(1.6)"><br>
+    <h2 style="font-size:13px">${biz.n}</h2>
+    <p>RUC ${biz.r}</p><p>${biz.d}</p>
+    ${biz.e ? `<p>${biz.e}</p>` : ''}${biz.t ? `<p>${biz.t}</p>` : ''}
+    <hr><b>BOLETA DE VENTA</b><br>${SERIE}-${numBoleta(s.id)}
+  </div>
+  <p>Fecha: ${s.f}</p><p>Cliente: ${s.cl || 'Varios'}</p>${s.dc ? `<p>DNI/RUC: ${s.dc}</p>` : ''}<hr>
+  <table>${rows}</table><hr>
+  <table style="margin-top:8px">
+    <tr><td class=r>Op. gravada:</td><td class=r>${(s.t / IGV).toFixed(2)}</td></tr>
+    <tr><td class=r>IGV 18%:</td><td class=r>${igvDe(s.t).toFixed(2)}</td></tr>
+    <tr><td class=r><b>TOTAL S/:</b></td><td class=r><b>${s.t.toFixed(2)}</b></td></tr>
+  </table>
+  <p class=c style="margin-top:6px">¡Gracias por su compra!</p>
+</body></html>`;
+}
+
+function a4Html() {
+  const rows = s.it.map((i, k) => `
+    <tr><td>${k + 1}</td><td>${i.c}</td><td>${i.n}</td><td>${i.u || 'NIU'}</td>
+    <td class=r>${i.q}</td><td class=r>${i.p.toFixed(2)}</td><td class=r>${(i.p * i.q).toFixed(2)}</td></tr>`).join('');
+  return `<html><head><style>
+  @page{size:A4;margin:12mm}
+  body{font:12px Verdana,sans-serif;margin:0;color:#000}
+  .h{display:flex;align-items:center;gap:14px;margin-bottom:12px}
+  .h img{max-width:130px;max-height:90px}
+  .h .c{flex:1;text-align:center;line-height:1.4}.h .c b{font-size:16px;font-weight:normal}
+  .bx{border:1px dotted #555;padding:12px 16px;text-align:center;font-size:14px;line-height:1.5;min-width:190px}
+  .s{border:1px dotted #555;padding:3px 5px;margin-bottom:8px}.s b{display:block}.s p{margin:1px 0}
+  table{width:100%;border-collapse:collapse}th{text-align:left;padding:3px}td{padding:2px 3px}
+  .r,th.r{text-align:right}
+  .t{margin:8px 0 8px auto;width:240px}
+  .ft{text-align:center;font-weight:bold;font-size:10px;margin-top:20px}
+</style></head><body>
+  <div class=h>
+    <img src="${biz.l}" onerror="this.remove()">
+    <div class=c><b>${biz.n}</b><br>RUC ${biz.r}<br>${biz.d}<br>${biz.e || ''}<br>${biz.t || ''}</div>
+    <div class=bx>BOLETA DE VENTA<br>${SERIE}-${numBoleta(s.id)}</div>
+  </div>
+  <div class=s><b>CLIENTE</b>
+    <p>Nombre / Razón Social: ${s.cl || 'Varios'}</p>
+    <p>DNI / RUC: ${s.dc || '-'}</p>
+    <p>Dirección: ${s.dr || '-'}</p></div>
+  <div class=s><b>VENTA</b><p>Fecha de emisión: ${s.f}</p><p>Moneda: Soles (PEN)</p></div>
+  <div class=s><table>
+    <tr><th>Item</th><th>Código</th><th>Descripción</th><th>Unidad</th>
+    <th class=r>Cantidad</th><th class=r>P. Unit.</th><th class=r>Importe</th></tr>${rows}</table></div>
+  <div class=s style="border:0;padding:0"><table class=t>
+    <tr><td>Op. gravada</td><td class=r>${(s.t / IGV).toFixed(2)}</td></tr>
+    <tr><td>IGV 18%</td><td class=r>${igvDe(s.t).toFixed(2)}</td></tr>
+    <tr><td><b>TOTAL S/</b></td><td class=r><b>${s.t.toFixed(2)}</b></td></tr></table></div>
+  <div class=s><b>OBSERVACIONES</b><p>${s.ob || '&nbsp;'}</p></div>
+  <div class=ft>Representación impresa de la Boleta de Venta</div>
+</body></html>`;
+}
+</script></body></html>
